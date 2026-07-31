@@ -1,0 +1,531 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>汉字攻防战 · 点选版</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: 100%; height: 100%; overflow: hidden; }
+  body {
+    font-family: "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+    background: #0e1320;
+    color: #eaf2ff;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+    display: flex; align-items: center; justify-content: center;
+  }
+  #game {
+    position: relative;
+    width: min(96vw, 460px);
+    height: min(94vh, 820px);
+    background: radial-gradient(120% 80% at 50% 0%, #1b2540 0%, #0e1320 60%, #070a12 100%);
+    border-radius: 18px;
+    overflow: hidden;
+    box-shadow: 0 20px 60px rgba(0,0,0,0.55), inset 0 0 0 1px rgba(125,249,255,0.12);
+  }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+
+  /* 顶部 HUD */
+  #hud {
+    position: absolute; top: 0; left: 0; right: 0;
+    display: flex; align-items: center; gap: 6px;
+    padding: 10px 12px; z-index: 5; pointer-events: none;
+  }
+  .stat { display: flex; flex-direction: column; line-height: 1.1; }
+  .stat .lbl { font-size: 10px; color: #8ea3c7; letter-spacing: 1px; }
+  .stat b { font-size: 17px; color: #eaf2ff; font-variant-numeric: tabular-nums; }
+  .stat.best b { color: #ffd166; }
+  #combo { color: #7df9ff; min-height: 20px; }
+  #hud .spacer { flex: 1; }
+  #muteBtn {
+    pointer-events: auto; cursor: pointer;
+    background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.15);
+    color: #eaf2ff; border-radius: 10px; font-size: 16px; width: 36px; height: 36px;
+  }
+  #hpwrap {
+    position: absolute; top: 56px; left: 12px; right: 12px; height: 8px;
+    background: rgba(255,255,255,0.10); border-radius: 6px; overflow: hidden; z-index: 5;
+  }
+  #hpfill { height: 100%; width: 100%; border-radius: 6px;
+    background: linear-gradient(90deg, #ff5b6e, #ffd166 55%, #7df9ff);
+    transition: width 0.18s ease; }
+  #hptext { position: absolute; right: 0; top: -16px; font-size: 10px; color: #8ea3c7; }
+
+  /* 底部答案区 */
+  #trayWrap {
+    position: absolute; left: 0; right: 0; bottom: 0; z-index: 6;
+    padding: 10px 12px calc(12px + env(safe-area-inset-bottom)); background: linear-gradient(0deg, rgba(7,10,18,0.95), rgba(7,10,18,0));
+  }
+  #trayHint { text-align: center; font-size: 13px; color: #ffd166; min-height: 18px; margin-bottom: 8px; letter-spacing: 0.5px; }
+  #tray { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .opt {
+    cursor: pointer; border: 1px solid rgba(125,249,255,0.35);
+    background: rgba(125,249,255,0.07); color: #eaf2ff;
+    border-radius: 14px; padding: 16px 8px; font-size: 22px; font-weight: 700;
+    font-family: inherit; transition: transform 0.06s ease, background 0.12s ease, border-color 0.12s;
+    min-height: 58px; display: flex; align-items: center; justify-content: center;
+  }
+  .opt:active { transform: scale(0.96); background: rgba(125,249,255,0.18); }
+  .opt.bad { animation: shake 0.3s; border-color: #ff5b6e; background: rgba(255,91,110,0.18); }
+  .opt.good { border-color: #7df9ff; background: rgba(125,249,255,0.30); }
+  @keyframes shake { 0%,100%{transform:translateX(0)} 25%{transform:translateX(-6px)} 75%{transform:translateX(6px)} }
+
+  /* 开始 / 结束 遮罩 */
+  .screen {
+    position: absolute; inset: 0; z-index: 20;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    text-align: center; padding: 24px;
+    background: radial-gradient(circle at 50% 35%, rgba(27,37,64,0.96), rgba(7,10,18,0.98));
+  }
+  .screen.hidden { display: none; }
+  .screen h1 { font-size: 42px; letter-spacing: 6px; margin-bottom: 6px;
+    background: linear-gradient(90deg, #7df9ff, #ffd166); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .screen .sub { color: #8ea3c7; font-size: 14px; margin-bottom: 18px; line-height: 1.7; }
+  .screen .big { font-size: 56px; font-weight: 800; color: #ffd166; margin: 4px 0; }
+  .screen .row { display: flex; gap: 18px; margin: 10px 0 18px; }
+  .screen .row div { font-size: 13px; color: #8ea3c7; }
+  .screen .row b { display: block; font-size: 22px; color: #eaf2ff; }
+  .btn {
+    cursor: pointer; border: none; border-radius: 14px; padding: 14px 38px;
+    font-size: 18px; font-weight: 700; font-family: inherit; color: #07111f;
+    background: linear-gradient(90deg, #7df9ff, #36c6ff); box-shadow: 0 8px 24px rgba(54,198,255,0.35);
+  }
+  .btn:active { transform: translateY(1px); }
+  .tip { margin-top: 16px; font-size: 12px; color: #6c7ea3; line-height: 1.8; }
+</style>
+</head>
+<body>
+<div id="game">
+  <canvas id="cv"></canvas>
+
+  <div id="hud">
+    <div class="stat"><span class="lbl">分数</span><b id="score">0</b></div>
+    <div class="stat"><span class="lbl">连击</span><b id="combo"></b></div>
+    <div class="stat"><span class="lbl">波次</span><b id="wave">第1波</b></div>
+    <div class="stat best"><span class="lbl">最高</span><b id="best">0</b></div>
+    <div class="spacer"></div>
+    <button id="muteBtn" title="静音切换">🔊</button>
+  </div>
+  <div id="hpwrap"><div id="hpfill"></div><span id="hptext">100</span></div>
+
+  <div id="trayWrap">
+    <div id="trayHint"></div>
+    <div id="tray"></div>
+  </div>
+
+  <div id="menu" class="screen">
+    <h1>汉字攻防战</h1>
+    <div class="sub">妖兵携带 <b style="color:#7df9ff">汉字</b> 或 <b style="color:#ffd166">拼音</b> 来袭<br>看它显示什么，在下方点选正确答案将其击溃！</div>
+    <button id="startBtn" class="btn">开 战</button>
+    <div class="tip">提示：敌人显示汉字 → 选拼音　|　敌人显示拼音 → 选汉字<br>也可直接按数字键 1–4 作答</div>
+  </div>
+
+  <div id="gameover" class="screen hidden">
+    <h1>城池失守</h1>
+    <div class="big" id="finalScore">0</div>
+    <div class="sub">最终得分</div>
+    <div class="row">
+      <div>最高连击<b id="finalCombo">0</b></div>
+      <div>抵达波次<b id="finalWave">1</b></div>
+      <div>历史最高<b id="bestScore">0</b></div>
+    </div>
+    <button id="restartBtn" class="btn">再 战</button>
+  </div>
+</div>
+
+<script>
+(() => {
+  "use strict";
+  const cv = document.getElementById('cv');
+  const ctx = cv.getContext('2d');
+  const trayEl = document.getElementById('tray');
+  const trayHint = document.getElementById('trayHint');
+  const scoreEl = document.getElementById('score');
+  const comboEl = document.getElementById('combo');
+  const waveEl  = document.getElementById('wave');
+  const bestEl  = document.getElementById('best');
+  const hpFill  = document.getElementById('hpfill');
+  const hpText  = document.getElementById('hptext');
+  const muteBtn = document.getElementById('muteBtn');
+  const menuEl  = document.getElementById('menu');
+  const overEl  = document.getElementById('gameover');
+
+  // ---- 词库：单字 + 词语（拼音不带声调，v 代表 ü）----
+  const CHARS = [
+    {h:'中',p:'zhong'},{h:'国',p:'guo'},{h:'人',p:'ren'},{h:'大',p:'da'},{h:'小',p:'xiao'},
+    {h:'上',p:'shang'},{h:'下',p:'xia'},{h:'水',p:'shui'},{h:'火',p:'huo'},{h:'木',p:'mu'},
+    {h:'金',p:'jin'},{h:'土',p:'tu'},{h:'日',p:'ri'},{h:'月',p:'yue'},{h:'山',p:'shan'},
+    {h:'石',p:'shi'},{h:'田',p:'tian'},{h:'天',p:'tian'},{h:'地',p:'di'},{h:'风',p:'feng'},
+    {h:'云',p:'yun'},{h:'雨',p:'yu'},{h:'花',p:'hua'},{h:'鸟',p:'niao'},{h:'鱼',p:'yu'},
+    {h:'马',p:'ma'},{h:'牛',p:'niu'},{h:'羊',p:'yang'},{h:'虫',p:'chong'},{h:'口',p:'kou'},
+    {h:'手',p:'shou'},{h:'心',p:'xin'},{h:'目',p:'mu'},{h:'耳',p:'er'},{h:'足',p:'zu'},
+    {h:'牙',p:'ya'},{h:'头',p:'tou'},{h:'笑',p:'xiao'},{h:'红',p:'hong'},{h:'白',p:'bai'},
+    {h:'黑',p:'hei'},{h:'绿',p:'lv'},{h:'蓝',p:'lan'},{h:'黄',p:'huang'},{h:'春',p:'chun'},
+    {h:'夏',p:'xia'},{h:'秋',p:'qiu'},{h:'冬',p:'dong'},{h:'东',p:'dong'},{h:'西',p:'xi'},
+    {h:'南',p:'nan'},{h:'北',p:'bei'},{h:'前',p:'qian'},{h:'后',p:'hou'},{h:'左',p:'zuo'},
+    {h:'右',p:'you'},{h:'里',p:'li'},{h:'外',p:'wai'},{h:'高',p:'gao'},{h:'低',p:'di'},
+    {h:'长',p:'chang'},{h:'多',p:'duo'},{h:'少',p:'shao'},{h:'来',p:'lai'},{h:'去',p:'qu'},
+    {h:'开',p:'kai'},{h:'关',p:'guan'},{h:'进',p:'jin'},{h:'出',p:'chu'},{h:'生',p:'sheng'},
+    {h:'老',p:'lao'},{h:'男',p:'nan'},{h:'女',p:'nv'},{h:'子',p:'zi'},{h:'父',p:'fu'},
+    {h:'母',p:'mu'},{h:'兄',p:'xiong'},{h:'弟',p:'di'},{h:'姐',p:'jie'},{h:'妹',p:'mei'},
+    {h:'朋',p:'peng'},{h:'友',p:'you'},{h:'学',p:'xue'},{h:'书',p:'shu'},{h:'字',p:'zi'},
+    {h:'画',p:'hua'},{h:'歌',p:'ge'},{h:'跑',p:'pao'},{h:'走',p:'zou'},{h:'飞',p:'fei'},
+    {h:'坐',p:'zuo'},{h:'站',p:'zhan'},{h:'吃',p:'chi'},{h:'喝',p:'he'},{h:'看',p:'kan'},
+    {h:'听',p:'ting'},{h:'说',p:'shuo'},{h:'想',p:'xiang'},{h:'爱',p:'ai'},{h:'怕',p:'pa'},
+    {h:'好',p:'hao'},{h:'坏',p:'huai'},{h:'真',p:'zhen'},{h:'新',p:'xin'},{h:'冷',p:'leng'},
+    {h:'热',p:'re'},{h:'甜',p:'tian'},{h:'苦',p:'ku'},{h:'城',p:'cheng'},{h:'门',p:'men'},
+    {h:'路',p:'lu'},{h:'车',p:'che'},{h:'船',p:'chuan'},{h:'灯',p:'deng'},{h:'钟',p:'zhong'},
+    {h:'猫',p:'mao'},{h:'狗',p:'gou'},{h:'龙',p:'long'},{h:'虎',p:'hu'},{h:'兔',p:'tu'},
+    {h:'星',p:'xing'},{h:'光',p:'guang'},{h:'梦',p:'meng'},{h:'熊',p:'xiong'},{h:'猴',p:'hou'}
+  ];
+  const WORDS = [
+    {h:'你好',p:'nihao'},{h:'中国',p:'zhongguo'},{h:'朋友',p:'pengyou'},{h:'学习',p:'xuexi'},
+    {h:'老师',p:'laoshi'},{h:'学生',p:'xuesheng'},{h:'学校',p:'xuexiao'},{h:'电脑',p:'diannao'},
+    {h:'手机',p:'shouji'},{h:'游戏',p:'youxi'},{h:'音乐',p:'yinyue'},{h:'月亮',p:'yueliang'},
+    {h:'太阳',p:'taiyang'},{h:'飞机',p:'feiji'},{h:'火车',p:'huoche'},{h:'汽车',p:'qiche'},
+    {h:'北京',p:'beijing'},{h:'上海',p:'shanghai'},{h:'开心',p:'kaixin'},{h:'快乐',p:'kuaile'},
+    {h:'美丽',p:'meili'},{h:'聪明',p:'congming'},{h:'勇敢',p:'yonggan'},{h:'希望',p:'xiwang'},
+    {h:'梦想',p:'mengxiang'},{h:'天空',p:'tiankong'},{h:'大海',p:'dahai'},{h:'海洋',p:'haiyang'},
+    {h:'星星',p:'xingxing'},{h:'彩虹',p:'caihong'},{h:'春风',p:'chunfeng'},{h:'冬天',p:'dongtian'}
+  ];
+  const ALL = CHARS.concat(WORDS);
+
+  // ---- 工具 ----
+  function rand(a,b){ return a + Math.random()*(b-a); }
+  function choice(arr){ return arr[(Math.random()*arr.length)|0]; }
+  function shuffle(a){ for(let i=a.length-1;i>0;i--){ const j=(Math.random()*(i+1))|0; const t=a[i]; a[i]=a[j]; a[j]=t; } return a; }
+
+  // ---- 画布尺寸 ----
+  let W = 0, H = 0, DPR = 1;
+  function resize(){
+    const r = cv.parentElement.getBoundingClientRect();
+    W = r.width; H = r.height;
+    DPR = Math.min(window.devicePixelRatio || 1, 2);
+    cv.width = Math.round(W * DPR);
+    cv.height = Math.round(H * DPR);
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  }
+
+  // ---- 状态 ----
+  let gameState = 'menu';
+  let enemies, particles, beams, floaters;
+  let score, combo, maxCombo, hp, wave, waveScore, spawnTimer, speedMul;
+  let targetId = -1, options = [];
+  let wrongFlash = 0, shakeT = 0;
+  let nextId = 1;
+  let muted = false;
+  let best = parseInt(localStorage.getItem('hanzi_best') || '0', 10) || 0;
+
+  function reset(){
+    enemies = []; particles = []; beams = []; floaters = [];
+    score = 0; combo = 0; maxCombo = 0; hp = 100; wave = 1; waveScore = 0;
+    spawnTimer = 0.4; speedMul = 1; targetId = -1; options = []; wrongFlash = 0; shakeT = 0;
+    buildOptions();
+  }
+
+  // ---- 敌人 ----
+  function spawnEnemy(){
+    const entry = choice(ALL);
+    const showHanzi = Math.random() < 0.5;   // true: 显示汉字，需选拼音
+    enemies.push({
+      id: nextId++,
+      entry: entry,
+      mode: showHanzi ? 'hanzi' : 'pinyin',
+      x: rand(46, W - 46),
+      y: -34,
+      vy: rand(20, 32) * speedMul,
+      r: entry.h.length > 1 ? 32 : 27,
+      dead: false,
+      wob: rand(0, Math.PI * 2)
+    });
+  }
+
+  // 取最靠下（最危险）的敌人为当前目标
+  function pickTarget(){
+    let t = null;
+    for(const e of enemies){
+      if(e.dead) continue;
+      if(!t || e.y > t.y) t = e;
+    }
+    return t;
+  }
+
+  // 依据当前目标生成 4 个选项（1 正确 + 3 干扰）
+  function buildOptions(){
+    const t = pickTarget();
+    if(!t){ targetId = -1; options = []; renderTray(); return; }
+    targetId = t.id;
+    const askHanzi = (t.mode === 'pinyin'); // 显示拼音 → 需选汉字
+    const key = askHanzi ? 'h' : 'p';
+    const correct = t.entry[key];
+    const opts = [correct];
+    let guard = 0;
+    while(opts.length < 4 && guard++ < 300){
+      const c = choice(ALL);
+      const v = c[key];
+      if(v === correct) continue;
+      if(opts.indexOf(v) !== -1) continue;
+      opts.push(v);
+    }
+    shuffle(opts);
+    options = opts.map(function(v){ return { text: v, correct: v === correct }; });
+    renderTray();
+  }
+
+  function renderTray(){
+    trayEl.innerHTML = '';
+    const t = (targetId >= 0) ? enemies.find(function(e){ return e.id === targetId && !e.dead; }) : null;
+    if(!t){
+      trayHint.textContent = '';
+      return;
+    }
+    if(t.mode === 'hanzi'){
+      trayHint.textContent = '敌人：' + t.entry.h + '　→　请选正确拼音';
+    } else {
+      trayHint.textContent = '敌人：' + t.entry.p + '　→　请选正确汉字';
+    }
+    options.forEach(function(o, i){
+      const b = document.createElement('button');
+      b.className = 'opt';
+      b.textContent = o.text;
+      b.addEventListener('click', function(){ answer(i); });
+      trayEl.appendChild(b);
+    });
+  }
+
+  function answer(i){
+    if(gameState !== 'play') return;
+    const o = options[i];
+    if(!o) return;
+    const t = enemies.find(function(e){ return e.id === targetId && !e.dead; });
+    if(!t) return;
+    const btn = trayEl.children[i];
+    if(o.correct){
+      if(btn) btn.classList.add('good');
+      destroyEnemy(t, true);
+    } else {
+      combo = 0;
+      hp = Math.max(0, hp - 3);
+      wrongFlash = 1; shakeT = 0.25;
+      if(btn) btn.classList.add('bad');
+      floaters.push({ x: W/2, y: H - 120, text: '答错 -3', life: 0.8, color: '#ff5b6e', vy: -30 });
+      beep(150, 0.12, 'square', 0.05);
+      if(hp <= 0){ gameOver(); }
+    }
+  }
+
+  function destroyEnemy(e, byPlayer){
+    e.dead = true;
+    beams.push({ x1: W/2, y1: H, x2: e.x, y2: e.y, life: 0.28 });
+    for(let i = 0; i < 16; i++){
+      const a = rand(0, Math.PI * 2), s = rand(50, 200);
+      particles.push({ x: e.x, y: e.y, vx: Math.cos(a)*s, vy: Math.sin(a)*s, life: rand(0.4, 0.9), color: byPlayer ? '#7df9ff' : '#ffd166' });
+    }
+    if(byPlayer){
+      const gain = 10 + combo * 2;
+      score += gain;
+      combo++; if(combo > maxCombo) maxCombo = combo;
+      waveScore += gain;
+      floaters.push({ x: e.x, y: e.y, text: '+' + gain, life: 0.9, color: '#7df9ff', vy: -42 });
+      if(waveScore >= 280){
+        waveScore = 0; wave++; speedMul *= 1.12;
+        floaters.push({ x: W/2, y: H/2, text: '第 ' + wave + ' 波', life: 1.2, color: '#ffd166', vy: -10, big: true });
+      }
+      beep(640 + Math.min(combo, 12) * 28, 0.09, 'sine', 0.06);
+    }
+    buildOptions();
+  }
+
+  // ---- 音效 ----
+  let audioCtx = null;
+  function beep(freq, dur, type, vol){
+    if(muted) return;
+    try{
+      audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+      const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+      o.type = type || 'sine'; o.frequency.value = freq;
+      g.gain.setValueAtTime(vol || 0.06, audioCtx.currentTime);
+      g.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + dur);
+      o.connect(g); g.connect(audioCtx.destination);
+      o.start(); o.stop(audioCtx.currentTime + dur);
+    }catch(e){}
+  }
+
+  // ---- 更新 ----
+  function update(dt){
+    if(gameState !== 'play') return;
+    spawnTimer -= dt;
+    if(spawnTimer <= 0){
+      spawnEnemy();
+      spawnTimer = Math.max(0.55, 1.7 - wave * 0.07);
+    }
+    const t = pickTarget();
+    if(t && t.id !== targetId) buildOptions();
+
+    for(const e of enemies){
+      if(e.dead) continue;
+      e.wob += dt * 2;
+      e.y += e.vy * dt;
+      e.x += Math.sin(e.wob) * 6 * dt;
+      if(e.y >= H - 92){
+        const dmg = (e.entry.h.length > 1) ? 12 : 8;
+        hp = Math.max(0, hp - dmg);
+        e.dead = true;
+        wrongFlash = 0.6; shakeT = 0.3;
+        floaters.push({ x: e.x, y: H - 100, text: '-' + dmg, life: 0.8, color: '#ff5b6e', vy: -30 });
+        beep(150, 0.18, 'sawtooth', 0.06);
+        if(hp <= 0){ gameOver(); break; }
+        buildOptions();
+      }
+    }
+    enemies = enemies.filter(function(e){ return !e.dead; });
+    for(const p of particles){ p.x += p.vx*dt; p.y += p.vy*dt; p.vy += 220*dt; p.life -= dt; }
+    particles = particles.filter(function(p){ return p.life > 0; });
+    for(const b of beams){ b.life -= dt; }
+    beams = beams.filter(function(b){ return b.life > 0; });
+    for(const f of floaters){ f.y += f.vy*dt; f.life -= dt; }
+    floaters = floaters.filter(function(f){ return f.life > 0; });
+    if(wrongFlash > 0) wrongFlash = Math.max(0, wrongFlash - dt * 2.2);
+    if(shakeT > 0) shakeT = Math.max(0, shakeT - dt);
+  }
+
+  // ---- 绘制 ----
+  function draw(){
+    ctx.save();
+    if(shakeT > 0){
+      const s = shakeT * 10;
+      ctx.translate(rand(-s, s), rand(-s, s));
+    }
+    ctx.clearRect(-20, -20, W + 40, H + 40);
+
+    // 背景网格
+    ctx.strokeStyle = 'rgba(125,249,255,0.05)';
+    ctx.lineWidth = 1;
+    for(let gx = 0; gx < W; gx += 36){ ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, H); ctx.stroke(); }
+    for(let gy = 0; gy < H; gy += 36){ ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(W, gy); ctx.stroke(); }
+
+    // 城防线
+    ctx.strokeStyle = 'rgba(125,249,255,0.25)';
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(0, H - 92); ctx.lineTo(W, H - 92); ctx.stroke();
+    ctx.fillStyle = 'rgba(125,249,255,0.10)';
+    ctx.fillRect(0, H - 92, W, 92);
+
+    for(const e of enemies){
+      const isTarget = (e.id === targetId);
+      ctx.save();
+      ctx.translate(e.x, e.y);
+      if(isTarget){ ctx.shadowColor = '#7df9ff'; ctx.shadowBlur = 22; }
+      ctx.fillStyle = isTarget ? 'rgba(125,249,255,0.16)' : 'rgba(255,255,255,0.07)';
+      ctx.strokeStyle = isTarget ? '#7df9ff' : 'rgba(255,255,255,0.35)';
+      ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(0, 0, e.r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = '#fff';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      if(e.mode === 'pinyin'){
+        ctx.font = 'bold 17px system-ui, sans-serif';
+        ctx.fillText(e.entry.p, 0, 0);
+      } else {
+        ctx.font = 'bold ' + (e.entry.h.length > 1 ? 22 : 27) + 'px "PingFang SC", "Microsoft YaHei", serif';
+        ctx.fillText(e.entry.h, 0, 0);
+      }
+      ctx.font = '11px system-ui, sans-serif';
+      ctx.fillStyle = 'rgba(255,255,255,0.45)';
+      ctx.fillText(e.mode === 'pinyin' ? '选汉字' : '选拼音', 0, e.r + 13);
+      ctx.restore();
+    }
+
+    for(const b of beams){
+      ctx.strokeStyle = 'rgba(125,249,255,' + (b.life / 0.28) + ')';
+      ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.moveTo(b.x1, b.y1); ctx.lineTo(b.x2, b.y2); ctx.stroke();
+    }
+
+    for(const p of particles){
+      ctx.globalAlpha = Math.max(0, p.life);
+      ctx.fillStyle = p.color;
+      ctx.beginPath(); ctx.arc(p.x, p.y, 3, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+
+    for(const f of floaters){
+      ctx.globalAlpha = Math.max(0, f.life);
+      ctx.fillStyle = f.color;
+      ctx.font = (f.big ? 'bold 30px' : 'bold 17px') + ' system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(f.text, f.x, f.y);
+    }
+    ctx.globalAlpha = 1;
+
+    if(wrongFlash > 0){
+      ctx.fillStyle = 'rgba(255,91,110,' + (wrongFlash * 0.28) + ')';
+      ctx.fillRect(-20, -20, W + 40, H + 40);
+    }
+    ctx.restore();
+  }
+
+  function updateHud(){
+    scoreEl.textContent = score;
+    comboEl.textContent = combo > 1 ? ('x' + combo) : '';
+    waveEl.textContent = '第' + wave + '波';
+    bestEl.textContent = best;
+    hpFill.style.width = hp + '%';
+    hpText.textContent = hp;
+  }
+
+  // ---- 流程 ----
+  function startGame(){
+    reset();
+    gameState = 'play';
+    menuEl.classList.add('hidden');
+    overEl.classList.add('hidden');
+    try{ audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); }catch(e){}
+    beep(520, 0.1, 'sine', 0.06);
+  }
+  function gameOver(){
+    gameState = 'over';
+    if(score > best){ best = score; localStorage.setItem('hanzi_best', String(best)); }
+    document.getElementById('finalScore').textContent = score;
+    document.getElementById('finalCombo').textContent = maxCombo;
+    document.getElementById('finalWave').textContent = wave;
+    document.getElementById('bestScore').textContent = best;
+    overEl.classList.remove('hidden');
+    // 清空答案区，避免结束后仍可点
+    options = []; targetId = -1; renderTray();
+    beep(150, 0.5, 'sawtooth', 0.06);
+  }
+
+  document.getElementById('startBtn').addEventListener('click', startGame);
+  document.getElementById('restartBtn').addEventListener('click', startGame);
+  muteBtn.addEventListener('click', function(){
+    muted = !muted;
+    muteBtn.textContent = muted ? '🔇' : '🔊';
+  });
+  window.addEventListener('keydown', function(e){
+    if(gameState === 'play'){
+      if(e.key >= '1' && e.key <= '4'){ answer(parseInt(e.key, 10) - 1); }
+    } else if(e.key === 'Enter'){
+      if(gameState === 'menu' || gameState === 'over') startGame();
+    }
+  });
+  window.addEventListener('resize', resize);
+
+  // ---- 主循环 ----
+  resize();
+  reset();            // 初始化数组，确保菜单态下 draw 不会遍历 undefined
+  gameState = 'menu';
+  let prev = performance.now();
+  function loop(now){
+    const dt = Math.min(0.05, (now - prev) / 1000); prev = now;
+    update(dt);
+    draw();
+    updateHud();
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
