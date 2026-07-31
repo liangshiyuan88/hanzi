@@ -220,7 +220,7 @@
   function reset(){
     enemies = []; particles = []; beams = []; floaters = [];
     score = 0; combo = 0; maxCombo = 0; hp = 100; wave = 1; waveScore = 0;
-    spawnTimer = 0.4; speedMul = 1; targetId = -1; options = []; wrongFlash = 0; shakeT = 0;
+    spawnTimer = 1.2; speedMul = 1; targetId = -1; options = []; wrongFlash = 0; shakeT = 0;
     buildOptions();
   }
 
@@ -234,7 +234,7 @@
       mode: showHanzi ? 'hanzi' : 'pinyin',
       x: rand(46, W - 46),
       y: -34,
-      vy: rand(20, 32) * speedMul,
+      vy: rand(12, 19) * speedMul,
       r: entry.h.length > 1 ? 32 : 27,
       dead: false,
       wob: rand(0, Math.PI * 2)
@@ -358,7 +358,7 @@
     spawnTimer -= dt;
     if(spawnTimer <= 0){
       spawnEnemy();
-      spawnTimer = Math.max(0.55, 1.7 - wave * 0.07);
+      spawnTimer = Math.max(1.2, 2.6 - wave * 0.08);
     }
     const t = pickTarget();
     if(t && t.id !== targetId) buildOptions();
